@@ -1,9 +1,44 @@
 # Agent 工作流设计
 
+## 当前实现状态（Milestone 2D.1.4）
+当前代码实现了最小 LangGraph 单 Agent 服务台诊断图和 HTTP POST/GET：加载租户范围 ServiceDeskRequest、通过 `AccessIssueUnderstandingService` 做结构化理解、按后端规则路由、对固定软件白名单调用本地只读模拟状态目录、写 ToolExecution 执行账本。HTTP 模式使用 deferred finalization，由 Completion Service 在短事务内完成 Ticket fallback（如需）、Workflow CAS/link 和 ServiceDeskRequest 结果保存。没有 RAG、MCP、正式 JWT/RBAC、真实 ITSM/企业工具或已验证的真实模型调用。
+
+Graph State 是单次执行的数据流，不包含 Session、Engine 或密钥。ServiceDeskRequest 保存原始请求事实，WorkflowExecution 保存业务执行状态，ToolExecution 保存工具调用状态/结果。当前未配置 LangGraph checkpointer；`graph_thread_id` 只作为已有工作流关联标识，不能提供进程重启后的状态恢复。
+
+OpenAI-compatible Adapter 使用 Chat Completions JSON mode（可配置为只依赖提示词），但 JSON mode 不等同于供应商保证的 JSON Schema constrained output。供应商返回仍是不可信内容，必须本地校验。Fake 模式不访问网络；真实 API 调用尚未执行。当前固定本地目录仅模拟 CRM 与 BUILD_CONSOLE 状态，不连接企业服务。
+
 ## 责任边界
 采用单主Agent工作流，不引入多Agent。主流程负责状态编排；LLM仅做意图/字段候选、受证据约束的自然语言生成和可选分类建议。确定性代码负责认证、ACL、优先级/SLA规则、状态迁移、工具白名单、审批门禁、幂等、数据库写入和结果验证。模型输出经Pydantic schema校验，失败可一次修复/重试，之后澄清或转人工。
 
-## 节点图
+## 当前 2D.1.4 实际调用图
+```mermaid
+flowchart LR
+  HTTP[POST + Idempotency-Key] --> I[Intake: request + PROCESSING transaction]
+  I -->|new request only| L[load_request: tenant scoped load + QUEUED to RUNNING CAS]
+  I -->|replay| Q[tenant-scoped persisted result/status]
+  L -->|valid and started| U[understand: shared Pydantic-validated LLM service]
+  L -->|not found or conflict| C[compose_result]
+  U -->|validated| R[route: deterministic backend rules]
+  U -->|LLM or schema failure| C
+  R -->|allowlisted read only query| T[query_service_status: ToolExecution ledger + local Mock catalog]
+  R -->|clarify, unsupported, permission request, failure| C
+  T --> C
+  C --> F[deferred finalize for HTTP]
+  F --> T{fallback required?}
+  T -->|yes| K[short transaction: idempotent Ticket + workflow link + result]
+  T -->|no| S[short transaction: workflow CAS + result]
+  K --> END[HTTP response / GET persisted outcome]
+  S --> END
+  Q --> END
+```
+
+业务规则：诊断可用状态为 `ANSWERED/SUCCEEDED`；澄清为 `NEEDS_CLARIFICATION/WAITING_USER`；权限变更、未知软件、服务状态降级/故障/未知则创建普通 OPEN Ticket 并使 Workflow 进入 `WAITING_USER`。LLM、工具或持久化错误不自动创建 Ticket，失败结果安全持久化为 `FAILED`。Ticket 仅由已验证的服务端 IT Support department UUID 路由。权限请求不会执行权限修改或真实审批。
+
+相同 Idempotency-Key 请求重放时读取持久化结果，不再启动图。已排队或执行中的请求不启动第二个图；存在 `STARTED` 工具账本时 API 返回 `NEEDS_RECONCILIATION`，不会再次调用工具。该机制不是后台任务恢复，进程中断后的 RUNNING 状态仍需人工核查。
+
+当前没有配置 checkpointer。WorkflowExecution 的 `graph_thread_id` 保留为持久业务关联字段并在 State 中承载；LangGraph State 仅用于本次调用，不提供进程重启恢复。
+
+## 后续目标架构（尚未实现部分）
 ```mermaid
 flowchart LR
  V[输入校验]-->I[意图/实体提取]

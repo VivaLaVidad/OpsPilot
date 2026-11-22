@@ -8,12 +8,28 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from app.core.database_errors import is_confirmed_database_disconnect
 from app.core.logging_setup import get_logger
+from app.security.tenant import TenantResolverConfigurationError
+from app.services.exceptions import (
+    ConcurrentExecutionUpdate,
+    IdempotencyConflict,
+    InvalidToolExecutionTransition,
+    InvalidWorkflowExecutionTransition,
+    ReconciliationConflict,
+    ReconciliationError,
+    ReconciliationNotRequired,
+    ToolExecutionNotFound,
+    WorkflowExecutionNotFound,
+    WorkflowRequesterInvalid,
+)
+from app.services.service_desk_result import ServiceDeskResultUnavailable
 
 logger = get_logger("opspilot.exceptions")
 
 PUBLIC_ERROR_MESSAGES = {
     "DEPENDENCY_UNAVAILABLE": "Database is unavailable",
+    "TENANT_CONTEXT_UNAVAILABLE": "Tenant context is unavailable",
 }
 HTTP_STATUS_MESSAGES = {
     400: "Bad request",
@@ -33,6 +49,137 @@ def _request_id(request: Request) -> str:
 
 
 def install_exception_handlers(app: FastAPI) -> None:
+    @app.exception_handler(TenantResolverConfigurationError)
+    async def handle_tenant_context_error(
+        request: Request, _exc: TenantResolverConfigurationError
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=503,
+            content={
+                "code": "TENANT_CONTEXT_UNAVAILABLE",
+                "message": PUBLIC_ERROR_MESSAGES["TENANT_CONTEXT_UNAVAILABLE"],
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(WorkflowExecutionNotFound)
+    @app.exception_handler(ToolExecutionNotFound)
+    async def handle_domain_not_found(request: Request, _exc: Exception) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=404,
+            content={"code": "NOT_FOUND", "message": "Not found", "request_id": request_id},
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(IdempotencyConflict)
+    async def handle_idempotency_conflict(
+        request: Request, _exc: IdempotencyConflict
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "IDEMPOTENCY_CONFLICT",
+                "message": "Idempotency key conflicts with an existing request",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(WorkflowRequesterInvalid)
+    async def handle_invalid_workflow_requester(
+        request: Request, _exc: WorkflowRequesterInvalid
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=403,
+            content={
+                "code": "WORKFLOW_REQUESTER_INVALID",
+                "message": "The requester is not available for this operation",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(ConcurrentExecutionUpdate)
+    async def handle_concurrent_update(
+        request: Request, _exc: ConcurrentExecutionUpdate
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "CONCURRENT_EXECUTION_UPDATE",
+                "message": "Execution changed concurrently",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(ServiceDeskResultUnavailable)
+    async def handle_missing_service_desk_result(
+        request: Request, _exc: ServiceDeskResultUnavailable
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "BUSINESS_RESULT_UNAVAILABLE",
+                "message": "A durable result is not available for this request",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(InvalidToolExecutionTransition)
+    async def handle_invalid_transition(
+        request: Request, _exc: InvalidToolExecutionTransition
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "INVALID_EXECUTION_TRANSITION",
+                "message": "Execution state transition is not allowed",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(InvalidWorkflowExecutionTransition)
+    async def handle_invalid_workflow_transition(
+        request: Request, _exc: InvalidWorkflowExecutionTransition
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "INVALID_WORKFLOW_TRANSITION",
+                "message": "Workflow state transition is not allowed",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
+    @app.exception_handler(ReconciliationConflict)
+    @app.exception_handler(ReconciliationNotRequired)
+    async def handle_reconciliation_conflict(
+        request: Request, exc: ReconciliationError
+    ) -> JSONResponse:
+        request_id = _request_id(request)
+        return JSONResponse(
+            status_code=409,
+            content={
+                "code": "RECONCILIATION_CONFLICT",
+                "message": str(exc) or "Reconciliation conflicts with execution state",
+                "request_id": request_id,
+            },
+            headers={"X-Request-ID": request_id},
+        )
+
     @app.exception_handler(StarletteHTTPException)
     async def handle_http_exception(request: Request, exc: StarletteHTTPException) -> JSONResponse:
         detail_code = exc.detail.get("code") if isinstance(exc.detail, dict) else None
@@ -101,11 +248,19 @@ def install_exception_handlers(app: FastAPI) -> None:
             )
         except Exception:
             pass
+        unavailable = is_confirmed_database_disconnect(exc)
+        status_code = 503 if unavailable else 500
+        code = "DEPENDENCY_UNAVAILABLE" if unavailable else "INTERNAL_SERVER_ERROR"
+        message = (
+            PUBLIC_ERROR_MESSAGES["DEPENDENCY_UNAVAILABLE"]
+            if unavailable
+            else "Internal server error"
+        )
         return JSONResponse(
-            status_code=500,
+            status_code=status_code,
             content={
-                "code": "INTERNAL_SERVER_ERROR",
-                "message": "Internal server error",
+                "code": code,
+                "message": message,
                 "request_id": request_id,
             },
             headers={"X-Request-ID": request_id},

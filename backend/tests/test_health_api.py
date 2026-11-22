@@ -10,7 +10,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 
@@ -76,7 +76,14 @@ def test_ready_executes_select_one_and_returns_ready_and_closes_session() -> Non
 
 
 def test_database_error_returns_503_without_leaking_and_closes_session() -> None:
-    factory = TrackedSessionFactory(SQLAlchemyError("postgresql://user:secret@db/private"))
+    factory = TrackedSessionFactory(
+        OperationalError(
+            "SELECT 1",
+            {},
+            RuntimeError("postgresql://user:secret@db/private"),
+            connection_invalidated=True,
+        )
+    )
     with TestClient(make_test_app(factory)) as client:
         response = client.get("/api/v1/ready")
     assert response.status_code == 503
@@ -84,6 +91,16 @@ def test_database_error_returns_503_without_leaking_and_closes_session() -> None
     assert response.headers["X-Request-ID"] == response.json()["request_id"]
     assert "secret" not in response.text
     assert "postgresql" not in response.text
+    assert factory.sessions[0].closed
+
+
+def test_non_connection_database_error_is_not_misreported_as_503() -> None:
+    factory = TrackedSessionFactory(SQLAlchemyError("query execution failed"))
+    with TestClient(make_test_app(factory), raise_server_exceptions=False) as client:
+        response = client.get("/api/v1/ready")
+    assert response.status_code == 500
+    assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
+    assert "query execution failed" not in response.text
     assert factory.sessions[0].closed
 
 

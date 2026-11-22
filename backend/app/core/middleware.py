@@ -9,7 +9,7 @@ from app.core.logging_context import reset_request_id, set_request_id
 from app.core.logging_setup import get_logger
 
 REQUEST_ID_HEADER = b"x-request-id"
-_VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9_-]{1,128}$", re.ASCII)
+_VALID_REQUEST_ID = re.compile(r"^[A-Za-z0-9_.-]{1,64}$", re.ASCII)
 logger = get_logger("opspilot.http")
 
 

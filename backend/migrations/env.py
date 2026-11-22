@@ -1,5 +1,6 @@
 from logging.config import fileConfig
 
+import app.db.models  # noqa: F401  # Register every model with Base.metadata.
 from alembic import context
 from app.core.config import get_settings
 from app.db.base import Base

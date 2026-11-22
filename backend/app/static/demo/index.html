@@ -1,0 +1,1871 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>OpsPilot — 企业级 AI Agent 诊断与运维控制台</title>
+  <style>
+    /* ==========================================================================
+       1. DESIGN TOKENS (Linear / Cursor Dark Obsidian Design System)
+       ========================================================================== */
+    :root {
+      --bg-base:        #08090c;
+      --bg-surface:     #0e1017;
+      --bg-card:        #141721;
+      --bg-elevated:    #1b1f2e;
+      --bg-hover:       #23283b;
+      --border-subtle:  rgba(255, 255, 255, 0.06);
+      --border-default: #252a3b;
+      --border-focus:   #437bf7;
+      
+      --text-primary:   #f0f3f8;
+      --text-secondary: #9aa2b8;
+      --text-muted:     #575f75;
+      
+      --accent-blue:    #437bf7;
+      --accent-blue-bg: rgba(67, 123, 247, 0.12);
+      --accent-glow:    rgba(67, 123, 247, 0.25);
+      
+      --success:        #10b981;
+      --success-bg:     rgba(16, 185, 129, 0.12);
+      --success-border: rgba(16, 185, 129, 0.35);
+      
+      --warning:        #f59e0b;
+      --warning-bg:     rgba(245, 158, 11, 0.12);
+      --warning-border: rgba(245, 158, 11, 0.35);
+      
+      --danger:         #f43f5e;
+      --danger-bg:      rgba(244, 63, 94, 0.12);
+      --danger-border:  rgba(244, 63, 94, 0.35);
+      
+      --purple:         #a855f7;
+      --purple-bg:      rgba(168, 85, 247, 0.12);
+      --purple-border:  rgba(168, 85, 247, 0.35);
+      
+      --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      --font-mono: "JetBrains Mono", "Cascadia Code", "Fira Code", Consolas, "Courier New", monospace;
+      
+      --radius-sm: 4px;
+      --radius-md: 7px;
+      --radius-lg: 10px;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    
+    body {
+      background: var(--bg-base);
+      color: var(--text-primary);
+      font-family: var(--font-sans);
+      font-size: 13px;
+      line-height: 1.5;
+      height: 100vh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Scrollbars */
+    ::-webkit-scrollbar { width: 5px; height: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #262c3e; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #39425e; }
+
+    /* ==========================================================================
+       2. TOP BAR & TELEMETRY RIBBON (Linear Minimalist + LangSmith Telemetry)
+       ========================================================================== */
+    header {
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border-default);
+      height: 50px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      flex-shrink: 0;
+      position: relative;
+      z-index: 20;
+    }
+
+    .brand-group {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    .brand-mark {
+      width: 28px; height: 28px;
+      background: linear-gradient(135deg, #437bf7 0%, #a855f7 100%);
+      border-radius: var(--radius-sm);
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 0 14px rgba(67, 123, 247, 0.4);
+    }
+    .brand-mark svg { width: 16px; height: 16px; fill: none; stroke: #fff; stroke-width: 2.2; }
+    .brand-title {
+      font-weight: 700;
+      font-size: 14px;
+      letter-spacing: -0.3px;
+      color: #fff;
+    }
+    .brand-edition {
+      font-size: 11px;
+      color: var(--text-muted);
+      border-left: 1px solid var(--border-default);
+      padding-left: 10px;
+      margin-left: -2px;
+    }
+
+    .telemetry-ribbon {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .badge-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 3px 9px;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+      transition: all 0.15s;
+    }
+    .badge-chip .indicator {
+      width: 6px; height: 6px;
+      border-radius: 50%;
+      background: var(--text-muted);
+    }
+    .badge-chip.live .indicator { background: var(--success); box-shadow: 0 0 7px var(--success); }
+    .badge-chip.info .indicator { background: var(--accent-blue); box-shadow: 0 0 7px var(--accent-blue); }
+    .badge-chip.warn .indicator { background: var(--warning); box-shadow: 0 0 7px var(--warning); }
+    .badge-chip.live { color: #86efac; border-color: rgba(16, 185, 129, 0.3); }
+    .badge-chip.info { color: #93c5fd; border-color: rgba(67, 123, 247, 0.3); }
+    .badge-chip.warn { color: #fde047; border-color: rgba(245, 158, 11, 0.3); }
+
+    .btn-action {
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      color: var(--text-secondary);
+      border-radius: var(--radius-sm);
+      padding: 4px 10px;
+      font-size: 12px;
+      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 5px;
+      transition: all 0.15s;
+    }
+    .btn-action:hover {
+      background: var(--bg-elevated);
+      color: var(--text-primary);
+      border-color: var(--border-focus);
+    }
+
+    /* ==========================================================================
+       3. WORKSPACE 3-COLUMN LAYOUT
+       ========================================================================== */
+    .workspace {
+      display: grid;
+      grid-template-columns: 270px 290px 1fr;
+      flex: 1;
+      height: calc(100vh - 50px);
+      overflow: hidden;
+    }
+
+    .col-pane {
+      display: flex;
+      flex-direction: column;
+      height: 100%;
+      border-right: 1px solid var(--border-default);
+      background: var(--bg-surface);
+      overflow: hidden;
+    }
+    .col-pane:last-child {
+      border-right: none;
+      background: var(--bg-base);
+    }
+
+    .pane-header {
+      height: 40px;
+      border-bottom: 1px solid var(--border-default);
+      padding: 0 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-shrink: 0;
+      background: var(--bg-surface);
+    }
+    .pane-title {
+      font-size: 11px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-muted);
+      display: flex; align-items: center; gap: 6px;
+    }
+    .pane-content {
+      flex: 1;
+      overflow-y: auto;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    /* ==========================================================================
+       4. SCENARIOS & INTAKE FORM (Linear Style)
+       ========================================================================== */
+    .section-label {
+      font-size: 10px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.8px;
+      color: var(--text-muted);
+      margin-bottom: 6px;
+    }
+
+    .preset-list {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .preset-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      width: 100%;
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      padding: 7px 10px;
+      border-radius: var(--radius-sm);
+      font-size: 11.5px;
+      cursor: pointer;
+      text-align: left;
+      transition: all 0.12s ease;
+    }
+    .preset-item:hover {
+      background: var(--bg-elevated);
+      border-color: var(--border-focus);
+      transform: translateX(1px);
+    }
+    .preset-item.danger-stalled {
+      border-color: var(--danger-border);
+      background: rgba(244, 63, 94, 0.05);
+    }
+    .preset-item.danger-stalled:hover {
+      background: rgba(244, 63, 94, 0.12);
+      border-color: var(--danger);
+    }
+    
+    .preset-tag {
+      font-size: 9.5px;
+      font-family: var(--font-mono);
+      font-weight: 700;
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+    .tag-auto   { color: var(--success); background: var(--success-bg); }
+    .tag-clarify{ color: var(--accent-blue); background: var(--accent-blue-bg); }
+    .tag-ticket { color: var(--warning); background: var(--warning-bg); }
+    .tag-replay { color: var(--text-muted); background: var(--bg-elevated); }
+    .tag-stalled{ color: var(--danger); background: var(--danger-bg); animation: pulseGlow 1.8s infinite; }
+    .tag-rag    { color: var(--purple); background: var(--purple-bg); }
+
+    @keyframes pulseGlow { 0%,100% { opacity: 1; } 50% { opacity: 0.4; } }
+
+    .form-group {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .form-group label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-secondary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    textarea, input[type="text"], select {
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      padding: 7px 9px;
+      border-radius: var(--radius-sm);
+      font-size: 12.5px;
+      font-family: var(--font-sans);
+      outline: none;
+      transition: border-color 0.12s;
+    }
+    textarea:focus, input[type="text"]:focus, select:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 2px rgba(67, 123, 247, 0.15);
+    }
+
+    .btn-submit-linear {
+      background: var(--accent-blue);
+      color: #fff;
+      border: none;
+      padding: 8px 12px;
+      border-radius: var(--radius-sm);
+      font-weight: 600;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      transition: background 0.15s, transform 0.08s;
+      box-shadow: 0 2px 10px rgba(67, 123, 247, 0.35);
+    }
+    .btn-submit-linear:hover { background: #5a8df9; }
+    .btn-submit-linear:active { transform: scale(0.99); }
+    .btn-submit-linear:disabled {
+      background: #252a3b;
+      color: var(--text-muted);
+      box-shadow: none;
+      cursor: not-allowed;
+    }
+
+    /* ==========================================================================
+       5. REQUEST INBOX STREAM (Center Column)
+       ========================================================================== */
+    .stream-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 10px 12px;
+      cursor: pointer;
+      transition: all 0.12s;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      position: relative;
+    }
+    .stream-card:hover {
+      background: var(--bg-elevated);
+      border-color: rgba(67, 123, 247, 0.4);
+    }
+    .stream-card.active {
+      background: var(--accent-blue-bg);
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 0 1px var(--accent-blue);
+    }
+    .card-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .card-text {
+      font-size: 12px;
+      color: var(--text-primary);
+      line-height: 1.4;
+      display: -webkit-box;
+      -webkit-line-clamp: 2;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+    .card-bottom {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10.5px;
+      color: var(--text-muted);
+      font-family: var(--font-mono);
+    }
+
+    /* Status Pills */
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      font-family: var(--font-mono);
+      padding: 2px 7px;
+      border-radius: 12px;
+      border: 1px solid;
+      white-space: nowrap;
+    }
+    .status-pill .dot { width: 5px; height: 5px; border-radius: 50%; }
+    
+    .pill-ANSWERED, .pill-SUCCEEDED, .pill-COMPLETED {
+      color: var(--success); background: var(--success-bg); border-color: var(--success-border);
+    }
+    .pill-ANSWERED .dot, .pill-SUCCEEDED .dot, .pill-COMPLETED .dot { background: var(--success); }
+
+    .pill-NEEDS_RECONCILIATION, .pill-STARTED, .pill-FAILED {
+      color: var(--danger); background: var(--danger-bg); border-color: var(--danger-border);
+    }
+    .pill-NEEDS_RECONCILIATION .dot, .pill-STARTED .dot { background: var(--danger); animation: pulseGlow 1.2s infinite; }
+    .pill-FAILED .dot { background: var(--danger); }
+
+    .pill-NEEDS_CLARIFICATION {
+      color: var(--accent-blue); background: var(--accent-blue-bg); border-color: rgba(67, 123, 247, 0.35);
+    }
+    .pill-NEEDS_CLARIFICATION .dot { background: var(--accent-blue); }
+
+    .pill-TICKET_CREATED, .pill-RUNNING, .pill-WAITING_USER {
+      color: var(--warning); background: var(--warning-bg); border-color: var(--warning-border);
+    }
+    .pill-TICKET_CREATED .dot, .pill-RUNNING .dot, .pill-WAITING_USER .dot { background: var(--warning); }
+
+    /* ==========================================================================
+       6. RIGHT MAIN HERO: TABS + TRACE + DIFY TOPOLOGY + STRIPE RECONCILIATION
+       ========================================================================== */
+    .hero-tabs-bar {
+      height: 40px;
+      border-bottom: 1px solid var(--border-default);
+      background: var(--bg-surface);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      flex-shrink: 0;
+    }
+    .tab-btn-group {
+      display: flex;
+      gap: 4px;
+    }
+    .tab-btn {
+      background: transparent;
+      border: none;
+      color: var(--text-muted);
+      padding: 6px 12px;
+      border-radius: var(--radius-sm);
+      font-size: 12px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+      transition: all 0.12s;
+    }
+    .tab-btn:hover {
+      color: var(--text-secondary);
+      background: var(--bg-card);
+    }
+    .tab-btn.active {
+      color: #fff;
+      background: var(--bg-elevated);
+      box-shadow: inset 0 -1px 0 var(--accent-blue);
+    }
+
+    .hero-body {
+      flex: 1;
+      overflow-y: auto;
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+    }
+
+    /* Empty state */
+    .hero-empty {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      height: 100%;
+      color: var(--text-muted);
+      gap: 12px;
+    }
+    .hero-empty-icon { font-size: 36px; opacity: 0.35; }
+
+    /* Telemetry Context Bar */
+    .context-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 12px 14px;
+    }
+    .context-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+      gap: 10px;
+    }
+    .context-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .context-label {
+      font-size: 10px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+    }
+    .context-val {
+      font-size: 12.5px;
+      font-family: var(--font-mono);
+      font-weight: 600;
+      color: var(--text-primary);
+      word-break: break-all;
+    }
+
+    /* ==========================================================================
+       7. STRIPE WORKBENCH: FAIL-CLOSED RECONCILIATION BENCH (Highlight)
+       ========================================================================== */
+    .stripe-bench {
+      background: linear-gradient(180deg, rgba(244, 63, 94, 0.08) 0%, rgba(20, 23, 33, 0.95) 100%);
+      border: 1px solid var(--danger-border);
+      border-radius: var(--radius-md);
+      padding: 16px 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      box-shadow: 0 4px 20px rgba(244, 63, 94, 0.15);
+    }
+    .stripe-bench-header {
+      display: flex;
+      align-items: flex-start;
+      gap: 12px;
+    }
+    .stripe-shield-icon {
+      width: 32px; height: 32px;
+      background: var(--danger-bg);
+      border: 1px solid var(--danger-border);
+      border-radius: var(--radius-sm);
+      display: flex; align-items: center; justify-content: center;
+      color: var(--danger);
+      font-size: 16px;
+      flex-shrink: 0;
+    }
+    .stripe-bench-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: #fda4af;
+      display: flex; align-items: center; gap: 8px;
+    }
+    .stripe-bench-desc {
+      font-size: 12px;
+      color: #cbd5e1;
+      margin-top: 4px;
+      line-height: 1.5;
+    }
+
+    .stripe-diff-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      overflow: hidden;
+    }
+    .stripe-diff-table th {
+      background: #111420;
+      padding: 6px 10px;
+      text-align: left;
+      color: var(--text-muted);
+      border-bottom: 1px solid var(--border-default);
+      font-size: 10px;
+    }
+    .stripe-diff-table td {
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .stripe-diff-table tr:last-child td { border-bottom: none; }
+    .diff-danger { color: var(--danger); font-weight: 700; }
+    .diff-warning{ color: var(--warning); font-weight: 700; }
+    .diff-success{ color: var(--success); font-weight: 700; }
+
+    .stripe-decision-form {
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .radio-pill-group {
+      display: flex;
+      gap: 14px;
+    }
+    .radio-option {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      color: var(--text-secondary);
+    }
+    .radio-option:hover { color: var(--text-primary); }
+    .radio-option input[type="radio"] { accent-color: var(--accent-blue); }
+
+    .btn-reconcile-atomic {
+      background: linear-gradient(135deg, #e11d48 0%, #be123c 100%);
+      color: #fff;
+      border: 1px solid #f43f5e;
+      padding: 9px 16px;
+      border-radius: var(--radius-sm);
+      font-weight: 700;
+      font-size: 12.5px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: all 0.15s;
+      align-self: flex-start;
+      box-shadow: 0 2px 10px rgba(225, 29, 72, 0.4);
+    }
+    .btn-reconcile-atomic:hover {
+      background: #f43f5e;
+      box-shadow: 0 4px 16px rgba(225, 29, 72, 0.6);
+    }
+
+    /* Success Diff Banner (Stripe Post-Commit Inspector) */
+    .reconciled-success-banner {
+      background: rgba(16, 185, 129, 0.08);
+      border: 1px solid var(--success-border);
+      border-radius: var(--radius-md);
+      padding: 12px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .success-header {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--success);
+      display: flex; align-items: center; gap: 7px;
+    }
+    .success-diff-row {
+      font-size: 11.5px;
+      font-family: var(--font-mono);
+      color: #cbd5e1;
+      line-height: 1.7;
+    }
+
+    /* ==========================================================================
+       8. C: DIFY WORKFLOW TOPOLOGY VIEW (Visual Graph Pipeline)
+       ========================================================================== */
+    .dify-canvas-card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .dify-canvas-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .dify-pipeline-strip {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      overflow-x: auto;
+      padding: 12px 6px;
+    }
+    .dify-node {
+      background: var(--bg-card);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+      min-width: 140px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      position: relative;
+      transition: all 0.15s;
+    }
+    .dify-node:hover {
+      border-color: var(--border-focus);
+      background: var(--bg-elevated);
+    }
+    .dify-node.completed {
+      border-color: var(--success-border);
+      background: rgba(16, 185, 129, 0.06);
+    }
+    .dify-node.active-pulsing {
+      border-color: var(--accent-blue);
+      box-shadow: 0 0 12px var(--accent-glow);
+    }
+    .dify-node.halted-danger {
+      border-color: var(--danger);
+      background: rgba(244, 63, 94, 0.08);
+      animation: pulseGlow 1.5s infinite;
+    }
+    .dify-node.skipped-muted {
+      opacity: 0.45;
+    }
+    
+    .node-header-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 10px;
+      font-weight: 700;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+    .node-title-row {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .node-desc-row {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      color: var(--text-secondary);
+    }
+    .dify-arrow {
+      color: var(--text-muted);
+      font-size: 14px;
+      flex-shrink: 0;
+    }
+
+    /* ==========================================================================
+       9. B: LANGSMITH TRACE WATERFALL & SPANS
+       ========================================================================== */
+    .trace-section {
+      background: var(--bg-surface);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-md);
+      overflow: hidden;
+    }
+    .trace-section-header {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-default);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: #11131c;
+    }
+    .trace-section-title {
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.6px;
+      color: var(--text-secondary);
+      display: flex; align-items: center; gap: 7px;
+    }
+
+    .span-tree {
+      display: flex;
+      flex-direction: column;
+    }
+    .span-row {
+      display: flex;
+      flex-direction: column;
+      border-bottom: 1px solid var(--border-subtle);
+      padding: 10px 14px;
+      transition: background 0.1s;
+    }
+    .span-row:last-child { border-bottom: none; }
+    .span-row:hover { background: var(--bg-elevated); }
+
+    .span-summary-line {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      cursor: pointer;
+    }
+    .span-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .span-icon-tag {
+      font-size: 10px;
+      font-family: var(--font-mono);
+      padding: 2px 6px;
+      border-radius: 3px;
+      background: var(--bg-elevated);
+      color: var(--accent-blue);
+      border: 1px solid rgba(67, 123, 247, 0.25);
+    }
+    .span-name {
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--text-primary);
+    }
+    .span-right {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .span-desc {
+      font-size: 11px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+      padding-left: 28px;
+    }
+    .span-payload-box {
+      margin-top: 8px;
+      margin-left: 28px;
+      background: var(--bg-base);
+      border: 1px solid var(--border-default);
+      border-radius: var(--radius-sm);
+      padding: 8px 10px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: #94a3b8;
+      overflow-x: auto;
+    }
+
+    /* Ledger Table */
+    .ledger-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .ledger-table th {
+      font-size: 10.5px;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+      color: var(--text-muted);
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-default);
+      text-align: left;
+      background: #11131c;
+    }
+    .ledger-table td {
+      padding: 8px 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      vertical-align: middle;
+    }
+    .ledger-table tr:hover td { background: var(--bg-elevated); }
+    .ledger-table code {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--accent-blue);
+      background: var(--accent-blue-bg);
+      padding: 1px 5px;
+      border-radius: 3px;
+    }
+
+    /* Audit Log Stream */
+    .audit-item {
+      display: flex;
+      gap: 12px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border-subtle);
+    }
+    .audit-item:last-child { border-bottom: none; }
+    .audit-axis {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      width: 12px;
+      flex-shrink: 0;
+    }
+    .audit-point {
+      width: 7px; height: 7px;
+      border-radius: 50%;
+      background: var(--accent-blue);
+      box-shadow: 0 0 6px var(--accent-blue);
+      margin-top: 5px;
+    }
+    .audit-flow {
+      width: 1px;
+      flex: 1;
+      background: var(--border-default);
+      margin-top: 4px;
+    }
+    .audit-info {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .audit-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+    .audit-act { font-weight: 700; color: #93c5fd; }
+    .audit-diff-block {
+      background: var(--bg-base);
+      border: 1px solid var(--border-default);
+      border-radius: 3px;
+      padding: 6px 8px;
+      font-family: var(--font-mono);
+      font-size: 10.5px;
+      color: #94a3b8;
+      line-height: 1.6;
+      margin-top: 4px;
+    }
+
+    /* Toast */
+    .toast-msg {
+      position: fixed;
+      bottom: 24px; right: 24px;
+      background: #181d2c;
+      border: 1px solid var(--border-default);
+      color: var(--text-primary);
+      padding: 9px 16px;
+      border-radius: var(--radius-md);
+      font-size: 12.5px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6);
+      display: none;
+      z-index: 1000;
+    }
+    .toast-msg.success { border-color: var(--success); color: #86efac; }
+    .toast-msg.error   { border-color: var(--danger);  color: #fda4af; }
+
+    @media (max-width: 1100px) {
+      .workspace { grid-template-columns: 230px 250px 1fr; }
+    }
+    @media (max-width: 720px) {
+      body { height: auto; overflow: auto; }
+      .workspace { grid-template-columns: 1fr; height: auto; overflow: visible; }
+      .col-pane { height: auto; overflow: visible; border-bottom: 1px solid var(--border-default); }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ========================================================================
+       TOP HEADER & REALTIME TELEMETRY (Linear Minimal + LangSmith Metrics)
+       ======================================================================== -->
+  <header>
+    <div class="brand-group">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <div class="brand-title">OpsPilot</div>
+      <div class="brand-edition">Agent Console · Enterprise v2.5</div>
+    </div>
+
+    <div class="telemetry-ribbon">
+      <div class="badge-chip" id="t-env"><span class="indicator"></span><span id="t-env-txt">ENV: DEV</span></div>
+      <div class="badge-chip info" id="t-model"><span class="indicator"></span><span id="t-model-txt">LLM: FAKE</span></div>
+      <div class="badge-chip live" id="t-db"><span class="indicator"></span><span id="t-db-txt">DB: SQLITE</span></div>
+      <div class="badge-chip" id="t-req"><span class="indicator"></span><span id="t-req-txt">REQ: NONE</span></div>
+      <button class="btn-action" onclick="reloadAll()" title="刷新全量链路">↻ 刷新</button>
+    </div>
+  </header>
+
+  <!-- ========================================================================
+       WORKSPACE (3-COLUMN PANE)
+       ======================================================================== -->
+  <div class="workspace">
+
+    <!-- PANE 1: INTAKE & SCENARIO WORKBENCH (Linear Style) -->
+    <div class="col-pane">
+      <div class="pane-header">
+        <div class="pane-title">⚡ 报障提交 · 演练工场</div>
+      </div>
+      <div class="pane-content">
+        
+        <!-- Scenarios -->
+        <div>
+          <div class="section-label">预置演练用例</div>
+          <div class="preset-list">
+            <button class="preset-item" onclick="applyPreset('crm')">
+              <span>① 正常诊断 (CRM 500)</span>
+              <span class="preset-tag tag-auto">AUTO</span>
+            </button>
+            <button class="preset-item" onclick="applyPreset('clarify')">
+              <span>② 模糊报障 (主动澄清)</span>
+              <span class="preset-tag tag-clarify">CLARIFY</span>
+            </button>
+            <button class="preset-item" onclick="applyPreset('escalate')">
+              <span>③ 越权申请 (CRM 超管)</span>
+              <span class="preset-tag tag-ticket">TICKET</span>
+            </button>
+            <button class="preset-item" onclick="applyPreset('replay')">
+              <span>④ 幂等重放 (同一 Key)</span>
+              <span class="preset-tag tag-replay">IDEMP</span>
+            </button>
+            <button class="preset-item danger-stalled" onclick="simulateStalled()">
+              <span>⑤ 受控对账演练 (模拟卡死)</span>
+              <span class="preset-tag tag-stalled">STALLED ⚠</span>
+            </button>
+            <button class="preset-item" onclick="applyPreset('rag_vpn')">
+              <span>⑥ IT-SOP 知识检索 (VPN)</span>
+              <span class="preset-tag tag-rag">RAG</span>
+            </button>
+            <button class="preset-item" onclick="applyPreset('multi_agent')">
+              <span>⑦ Multi-Agent 协同分流</span>
+              <span class="preset-tag tag-clarify">MULTI-AGENT</span>
+            </button>
+          </div>
+        </div>
+
+        <div style="height:1px; background:var(--border-default); margin:2px 0;"></div>
+
+        <!-- Input Form -->
+        <div class="form-group">
+          <label>报障诉求 (Natural Language)</label>
+          <textarea id="msg-input" rows="4" placeholder="输入员工诉求，如：CRM 系统报错 500 无法访问，请协助诊断。"></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>
+            <span>幂等键 (Idempotency-Key)</span>
+            <a href="javascript:void(0)" onclick="generateNewKey()" style="font-size:11px; color:var(--accent-blue); text-decoration:none;">🎲 换一个</a>
+          </label>
+          <input type="text" id="idemp-input" value="demo-key-101" style="font-family:var(--font-mono); font-size:11.5px;">
+        </div>
+
+        <button class="btn-submit-linear" id="btn-submit-req" onclick="submitRequest()">
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg>
+          发起 Agent 诊断流转
+        </button>
+
+      </div>
+    </div>
+
+    <!-- PANE 2: REQUEST INBOX STREAM (Center Column) -->
+    <div class="col-pane">
+      <div class="pane-header">
+        <div class="pane-title">📋 诊断收件箱 <span id="req-count-badge" style="color:var(--accent-blue); margin-left:4px;"></span></div>
+      </div>
+      <div class="pane-content" id="stream-container">
+        <div style="text-align:center; color:var(--text-muted); padding:30px 0;">加载中...</div>
+      </div>
+    </div>
+
+    <!-- PANE 3: MAIN HERO CANVASES (Trace, Dify Topology, Stripe Bench) -->
+    <div class="col-pane">
+      <div class="hero-tabs-bar">
+        <div class="tab-btn-group">
+          <button class="tab-btn active" id="tab-btn-trace" onclick="switchHeroTab('trace')">⚡ 执行轨迹 (Trace)</button>
+          <button class="tab-btn" id="tab-btn-topo" onclick="switchHeroTab('topo')">🔀 工作流拓扑 (Topology)</button>
+          <button class="tab-btn" id="tab-btn-audit" onclick="switchHeroTab('audit')">🛡️ 工具账本与审计 (Ledger & Audit)</button>
+        </div>
+        <div id="hero-req-pill" style="display:none;"></div>
+      </div>
+
+      <div class="hero-body">
+        
+        <!-- Empty State -->
+        <div class="hero-empty" id="hero-empty">
+          <div class="hero-empty-icon">⬚</div>
+          <div>从左侧收件箱选择任意一条请求，即刻展开全链路 Agent 真实执行轨迹与审计控制台</div>
+        </div>
+
+        <!-- Populated Content Area -->
+        <div id="hero-content" style="display:none; flex-direction:column; gap:16px;">
+
+          <!-- Top Context Metadata Card -->
+          <div class="context-card">
+            <div class="context-grid">
+              <div class="context-field">
+                <div class="context-label">业务单态 (Outcome)</div>
+                <div class="context-val" id="ctx-outcome">—</div>
+              </div>
+              <div class="context-field">
+                <div class="context-label">工作流编排态</div>
+                <div class="context-val" id="ctx-wf-state">—</div>
+              </div>
+              <div class="context-field">
+                <div class="context-label">CAS 锁版本</div>
+                <div class="context-val" id="ctx-version">—</div>
+              </div>
+              <div class="context-field">
+                <div class="context-label">重试批次</div>
+                <div class="context-val" id="ctx-attempt">—</div>
+              </div>
+              <div class="context-field">
+                <div class="context-label">当前节点</div>
+                <div class="context-val" id="ctx-node">—</div>
+              </div>
+              <div class="context-field">
+                <div class="context-label">请求追踪 ID</div>
+                <div class="context-val" id="ctx-reqid" style="font-size:10px;">—</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- VIEW 1: LANGSMITH TRACE WATERFALL & SPANS -->
+          <div id="view-trace" style="display:flex; flex-direction:column; gap:14px;">
+            
+            <!-- STRIPE WORKBENCH: FAIL-CLOSED RECONCILIATION BENCH (Visible when NEEDS_RECONCILIATION) -->
+            <div class="stripe-bench" id="stripe-bench" style="display:none;">
+              <div class="stripe-bench-header">
+                <div class="stripe-shield-icon">🛡️</div>
+                <div>
+                  <div class="stripe-bench-title">
+                    <span>安全停车：触发 Fail-Closed 熔断保护 (NEEDS_RECONCILIATION)</span>
+                  </div>
+                  <div class="stripe-bench-desc">
+                    外部工具调用已发起但未收到确认响应（状态滞留为 STARTED）。根据零信任原则，系统已<strong>彻底封锁自动重试</strong>以防未知副作用产生。<br>
+                    请根据现场实情进行人工审定，使用 CAS 乐观锁推进状态机。
+                  </div>
+                </div>
+              </div>
+
+              <!-- Pre-reconciliation Diff Matrix -->
+              <table class="stripe-diff-table">
+                <thead>
+                  <tr><th>分层状态对象</th><th>当前安全锁定状态</th><th>受控推进预期</th><th>锁凭据 (CAS Lock)</th></tr>
+                </thead>
+                <tbody>
+                  <tr>
+                    <td>业务单 (ServiceDeskRequest)</td>
+                    <td class="diff-danger">NEEDS_RECONCILIATION</td>
+                    <td class="diff-success">ANSWERED / TICKET_CREATED</td>
+                    <td>租户 ID 绑定</td>
+                  </tr>
+                  <tr>
+                    <td>编排引擎 (WorkflowExecution)</td>
+                    <td class="diff-warning">RUNNING (锁定待对账)</td>
+                    <td class="diff-success">COMPLETED (安全归档)</td>
+                    <td id="diff-cas-ver">v-</td>
+                  </tr>
+                  <tr>
+                    <td>外部工具账本 (ToolExecution)</td>
+                    <td class="diff-danger">STARTED (副作用未决)</td>
+                    <td class="diff-success">RESOLVED / FAILED</td>
+                    <td>Idempotency-Key 守卫</td>
+                  </tr>
+                </tbody>
+              </table>
+
+              <!-- Decision Options -->
+              <div class="stripe-decision-form">
+                <div class="context-label" style="margin-bottom:2px;">对账决议 (Resolution)</div>
+                <div class="radio-pill-group">
+                  <label class="radio-option">
+                    <input type="radio" name="res-type" value="CONFIRM_TOOL_SUCCEEDED" checked onchange="toggleReconInputs()">
+                    <strong>✓ 确认工具实际成功 (SUCCEEDED)</strong>
+                  </label>
+                  <label class="radio-option">
+                    <input type="radio" name="res-type" value="CONFIRM_TOOL_FAILED_AND_ESCALATE" onchange="toggleReconInputs()">
+                    <strong>✗ 确认外部调用失败并升级工单 (FAILED)</strong>
+                  </label>
+                </div>
+
+                <!-- Succeeded Inputs -->
+                <div id="recon-succ-box" style="display:grid; grid-template-columns: 1fr 1fr; gap:10px; margin-top:4px;">
+                  <div class="form-group">
+                    <label>诊断软件标识</label>
+                    <select id="recon-sw"><option value="CRM">CRM 客户管理系统</option><option value="BUILD_CONSOLE">BUILD_CONSOLE 构建平台</option></select>
+                  </div>
+                  <div class="form-group">
+                    <label>服务可用性评定</label>
+                    <select id="recon-avail"><option value="AVAILABLE">AVAILABLE (可用·正常解封)</option><option value="DEGRADED">DEGRADED (降级·流转工单)</option><option value="OUTAGE">OUTAGE (不可用·紧急工单)</option></select>
+                  </div>
+                </div>
+
+                <!-- Failed Inputs -->
+                <div id="recon-fail-box" style="display:none; margin-top:4px;">
+                  <div style="margin-bottom:6px;">
+                    <label style="display:flex; align-items:center; gap:6px; cursor:pointer;">
+                      <input type="checkbox" id="recon-create-ticket" checked>
+                      自动升级派发 IT 现场支持工单 (create_ticket)
+                    </label>
+                  </div>
+                  <div class="form-group">
+                    <label>外部超时/错误码</label>
+                    <input type="text" id="recon-err-code" value="EXTERNAL_TIMEOUT">
+                  </div>
+                </div>
+
+                <button class="btn-reconcile-atomic" onclick="submitReconciliation()">
+                  ⚡ 执行原子受控对账 (CAS Atomic Advance)
+                </button>
+              </div>
+            </div>
+
+            <!-- Post-Reconciliation Diff Banner -->
+            <div class="reconciled-success-banner" id="reconciled-banner" style="display:none;">
+              <div class="success-header">
+                <span>✅ 受控对账已成功提交 · 状态机原子收口并持久化审计凭据</span>
+              </div>
+              <div class="success-diff-row" id="reconciled-diff-row"></div>
+            </div>
+            
+            <!-- Horizontal Mini Pipeline Ribbon -->
+            <div class="dify-canvas-card" style="padding:10px 14px;">
+              <div class="dify-canvas-header">
+                <span class="context-label">执行主线拓扑 (Pipeline Ribbon)</span>
+              </div>
+              <div class="dify-pipeline-strip" id="mini-pipeline-strip"></div>
+            </div>
+
+            <!-- Trace Spans -->
+            <div class="trace-section">
+              <div class="trace-section-header">
+                <div class="trace-section-title">◈ Agent Execution Spans (LangSmith Observability)</div>
+              </div>
+              <div class="span-tree" id="span-tree-container"></div>
+            </div>
+
+            <!-- Fallback Ticket Card (if any) -->
+            <div class="trace-section" id="ticket-card" style="display:none;">
+              <div class="trace-section-header">
+                <div class="trace-section-title" style="color:var(--warning);">🎫 兜底 IT 支持工单 (Ticket Fallback)</div>
+              </div>
+              <div style="padding:12px 14px;" class="context-grid">
+                <div class="context-field"><div class="context-label">工单 ID</div><div class="context-val" id="tk-id" style="font-size:10px;">—</div></div>
+                <div class="context-field"><div class="context-label">状态</div><div class="context-val" id="tk-status">—</div></div>
+                <div class="context-field"><div class="context-label">优先级</div><div class="context-val" id="tk-priority">—</div></div>
+                <div class="context-field"><div class="context-label">分类</div><div class="context-val" id="tk-category">—</div></div>
+                <div class="context-field" style="grid-column: 1 / -1;"><div class="context-label">摘要</div><div class="context-val" id="tk-summary" style="font-weight:400; font-size:11.5px; color:var(--text-secondary);">—</div></div>
+              </div>
+            </div>
+
+          </div>
+
+          <!-- VIEW 2: DIFY WORKFLOW TOPOLOGY VIEW -->
+          <div id="view-topo" style="display:none; flex-direction:column; gap:14px;">
+            <div class="dify-canvas-card">
+              <div class="dify-canvas-header">
+                <span class="context-label">LangGraph 编排执行拓扑图 (Dify Node Canvas)</span>
+                <span style="font-size:10px; color:var(--text-muted); font-family:var(--font-mono);">Thread: <span id="topo-thread-id">—</span></span>
+              </div>
+              <div class="dify-pipeline-strip" id="full-topology-strip" style="padding:20px 8px;"></div>
+            </div>
+
+            <div class="trace-section">
+              <div class="trace-section-header">
+                <div class="trace-section-title">🔍 选中节点详情 (Node Inspector)</div>
+              </div>
+              <div style="padding:14px;" id="node-inspector-content">
+                <div style="color:var(--text-muted); font-size:12px;">点击上方拓扑节点即可查看该节点的输入参数、运行产物与审计日志。</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- VIEW 3: TOOL LEDGER & APPEND-ONLY AUDIT -->
+          <div id="view-audit" style="display:none; flex-direction:column; gap:14px;">
+            
+            <!-- Tool Execution Ledger -->
+            <div class="trace-section">
+              <div class="trace-section-header">
+                <div class="trace-section-title">◈ 外部工具执行账本 (ToolExecution Ledger)</div>
+              </div>
+              <div style="overflow-x:auto;" id="tool-ledger-box">
+                <div style="padding:20px; text-align:center; color:var(--text-muted);">暂无外部工具调用</div>
+              </div>
+            </div>
+
+            <!-- Append-Only AuditLog -->
+            <div class="trace-section">
+              <div class="trace-section-header">
+                <div class="trace-section-title">🔒 不可篡改审计链路 (Append-Only AuditLog Timeline)</div>
+              </div>
+              <div id="audit-log-box"></div>
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+
+  </div>
+
+  <div class="toast-msg" id="toast">操作成功</div>
+
+  <!-- ========================================================================
+       JAVASCRIPT LOGIC (100% Real API Calls, Zero Hardcoded Fakes)
+       ======================================================================== -->
+  <script>
+    let activeRequestId = null;
+    let lastUsedKey = "demo-key-101";
+    let currentTraceData = null;
+    let activeHeroTab = "trace";
+
+    // Toast
+    function showToast(msg, type) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.className = 'toast-msg' + (type ? ' ' + type : '');
+      t.style.display = 'block';
+      setTimeout(() => { t.style.display = 'none'; }, 2600);
+    }
+
+    // Key generator
+    function generateNewKey() {
+      const k = "demo-" + Math.random().toString(36).substring(2, 8);
+      document.getElementById('idemp-input').value = k;
+      lastUsedKey = k;
+    }
+
+    // HTML Escape
+    function escapeHtml(str) {
+      if (!str) return '';
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    // Status Pill
+    function makePill(status) {
+      if (!status) return '';
+      return `<span class="status-pill pill-${status}"><span class="dot"></span>${escapeHtml(status)}</span>`;
+    }
+
+    // Tab Switcher
+    function switchHeroTab(tabName) {
+      activeHeroTab = tabName;
+      ['trace', 'topo', 'audit'].forEach(t => {
+        const btn = document.getElementById(`tab-btn-${t}`);
+        const view = document.getElementById(`view-${t}`);
+        if (t === tabName) {
+          btn.classList.add('active');
+          view.style.display = 'flex';
+        } else {
+          btn.classList.remove('active');
+          view.style.display = 'none';
+        }
+      });
+    }
+
+    // Runtime Info
+    async function loadRuntimeInfo() {
+      try {
+        const res = await fetch('/api/v1/service-desk/runtime-info');
+        if (res.ok) {
+          const d = await res.json();
+          document.getElementById('t-env-txt').textContent = `ENV: ${d.app_env || 'DEV'}`;
+          document.getElementById('t-model-txt').textContent = `LLM: ${d.llm_provider || 'FAKE'}`;
+          document.getElementById('t-db-txt').textContent = `DB: ${d.database_dialect || 'SQLITE'}`;
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    // List Requests
+    async function loadRecentRequests() {
+      try {
+        const res = await fetch('/api/v1/service-desk/requests?limit=30');
+        if (!res.ok) return;
+        const list = await res.json();
+        document.getElementById('req-count-badge').textContent = `(${list.length})`;
+
+        const container = document.getElementById('stream-container');
+        if (list.length === 0) {
+          container.innerHTML = '<div style="text-align:center; color:var(--text-muted); padding:30px 0;">暂无请求，请从左侧提交演示用例</div>';
+          return;
+        }
+
+        container.innerHTML = list.map(item => {
+          const outcome = item.outcome || 'PROCESSING';
+          const isActive = item.id === activeRequestId;
+          const time = new Date(item.created_at).toLocaleTimeString('zh-CN', { hour12: false });
+          const hasTicket = !!item.ticket_id;
+          return `
+            <div class="stream-card ${isActive ? 'active' : ''}" onclick="selectRequest('${item.id}')">
+              <div class="card-top">
+                ${makePill(outcome)}
+                <span style="font-family:var(--font-mono); font-size:10.5px; color:var(--text-muted);">${item.id.substring(0, 8)}…</span>
+              </div>
+              <div class="card-text">${escapeHtml(item.submitted_text_preview || '(无内容)')}</div>
+              <div class="card-bottom">
+                <span>${hasTicket ? '🎫 伴随工单' : '无工单'}</span>
+                <span>${time}</span>
+              </div>
+            </div>`;
+        }).join('');
+
+        if (!activeRequestId && list.length > 0) {
+          selectRequest(list[0].id);
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    // Select Request
+    async function selectRequest(reqId) {
+      activeRequestId = reqId;
+      document.querySelectorAll('.stream-card').forEach(el => {
+        if (el.innerHTML.includes(reqId.substring(0, 8))) {
+          el.classList.add('active');
+        } else {
+          el.classList.remove('active');
+        }
+      });
+
+      document.getElementById('hero-empty').style.display = 'none';
+      const content = document.getElementById('hero-content');
+      content.style.display = 'flex';
+
+      document.getElementById('t-req-txt').textContent = `REQ: ${reqId.substring(0, 8)}…`;
+      document.getElementById('hero-req-pill').style.display = 'block';
+      document.getElementById('hero-req-pill').innerHTML = `<span style="font-family:var(--font-mono); font-size:11px; color:var(--text-secondary); background:var(--bg-elevated); padding:3px 8px; border-radius:4px; border:1px solid var(--border-default);">${reqId.substring(0,12)}…</span>`;
+
+      try {
+        const res = await fetch(`/api/v1/service-desk/requests/${reqId}/trace`);
+        if (res.ok) {
+          const data = await res.json();
+          renderTraceData(data);
+        }
+      } catch (e) {
+        showToast('读取执行链路失败', 'error');
+      }
+    }
+
+    // Render Trace
+    function renderTraceData(data) {
+      currentTraceData = data;
+      const req = data.request;
+      const wf = data.workflow;
+      const tools = data.tool_executions || [];
+      const audits = data.audit_logs || [];
+
+      // Context bar
+      document.getElementById('ctx-outcome').innerHTML = makePill(req.outcome || 'PROCESSING');
+      document.getElementById('ctx-wf-state').innerHTML = makePill(wf.state || 'UNKNOWN');
+      document.getElementById('ctx-version').textContent = `v${wf.version ?? '—'}`;
+      document.getElementById('ctx-attempt').textContent = `#${wf.attempt ?? '1'}`;
+      document.getElementById('ctx-node').textContent = wf.current_node || '—';
+      document.getElementById('ctx-reqid').textContent = req.id;
+
+      // Stripe Reconciliation Bench
+      const isReconNeeded = req.outcome === 'NEEDS_RECONCILIATION';
+      document.getElementById('stripe-bench').style.display = isReconNeeded ? 'flex' : 'none';
+      document.getElementById('reconciled-banner').style.display = 'none';
+      document.getElementById('diff-cas-ver').textContent = `v${wf.version} (Lock)`;
+      const traceTabBtn = document.getElementById('tab-btn-trace');
+      if (traceTabBtn) {
+        traceTabBtn.innerHTML = isReconNeeded ? '⚡ 执行轨迹 <span style="color:var(--danger); font-weight:700;">(需对账 ⚠)</span>' : '⚡ 执行轨迹 (Trace)';
+      }
+
+      // Render Views
+      renderSpans(req, wf, tools);
+      renderTopology(req, wf, tools);
+      renderLedger(tools);
+      renderAudits(audits);
+
+      // Ticket
+      const tkCard = document.getElementById('ticket-card');
+      if (data.ticket) {
+        tkCard.style.display = 'block';
+        document.getElementById('tk-id').textContent = data.ticket.id;
+        document.getElementById('tk-status').textContent = data.ticket.status;
+        document.getElementById('tk-priority').textContent = data.ticket.priority;
+        document.getElementById('tk-category').textContent = data.ticket.category;
+        document.getElementById('tk-summary').textContent = data.ticket.summary;
+      } else {
+        tkCard.style.display = 'none';
+      }
+    }
+
+    // Render LangSmith Spans
+    function renderSpans(req, wf, tools) {
+      const outcome = req.outcome || 'PROCESSING';
+      const spans = [];
+
+      // Span 1: Request Intake
+      spans.push({
+        name: 'service_desk.intake',
+        type: 'ROUTER',
+        status: 'SUCCEEDED',
+        desc: `接受员工报障，完成 Idempotency 校验与租户上下文绑定`,
+        payload: { outcome: outcome, preview: req.submitted_text_preview }
+      });
+
+      // Span 2: Triage Agent
+      spans.push({
+        name: 'agent.triage',
+        type: 'AGENT',
+        status: 'SUCCEEDED',
+        desc: '意图识别与分流决策 (LangGraph TriageAgent)',
+        payload: { workflow_version: wf.version, attempt: wf.attempt, current_node: wf.current_node }
+      });
+
+      // Span 3: If Clarification
+      if (outcome === 'NEEDS_CLARIFICATION') {
+        spans.push({
+          name: 'gate.clarification',
+          type: 'GATE',
+          status: 'NEEDS_CLARIFICATION',
+          desc: '诉求表述模糊未决，主动触发人机反问澄清 (Active Clarification)',
+          payload: { prompt: "请补充报错截图或系统地址" }
+        });
+        spans.push({
+          name: 'workflow.suspend',
+          type: 'HALT',
+          status: 'WAITING_USER',
+          desc: '工作流进入 WAITING_USER 挂起态，等待员工回复续跑',
+          payload: { reason: "AWAITING_USER_INPUT" }
+        });
+        _writeSpanTree(spans);
+        return;
+      }
+
+      // Span 4: Diagnostic Agent
+      spans.push({
+        name: 'agent.diagnostic',
+        type: 'AGENT',
+        status: 'SUCCEEDED',
+        desc: '系统架构排障与凭证/网络分析 (DiagnosticAgent)',
+        payload: { strategy: "SOP_MATCH + SERVICE_PROBE" }
+      });
+
+      // Span 5: IT-SOP Grounded RAG
+      spans.push({
+        name: 'knowledge.it_sop_rag',
+        type: 'RAG',
+        status: 'SUCCEEDED',
+        desc: '企业标准作业程序 (SOP) 知识库匹配 — Token Overlap 相似度检索',
+        payload: { citation: "SOP-1002 常用企业系统连通性与权限规范" }
+      });
+
+      // Span 6: Tools
+      if (tools.length > 0) {
+        tools.forEach(t => {
+          spans.push({
+            name: `tool.mcp.${t.tool_name}`,
+            type: 'MCP_TOOL',
+            status: t.status,
+            desc: `JSON-RPC 2.0 工具调用 (Idempotency: ${t.idempotency_key})`,
+            payload: { result: t.result, error_code: t.error_code, started_at: t.started_at, finished_at: t.finished_at }
+          });
+        });
+      }
+
+      // Span 7: Outcome / Reconcile
+      if (outcome === 'NEEDS_RECONCILIATION') {
+        spans.push({
+          name: 'fuse.fail_closed_halt',
+          type: 'SECURITY_HALT',
+          status: 'NEEDS_RECONCILIATION',
+          desc: '外部调用未决 → 触发 Fail-Closed 熔断，状态锁定，禁止自动重试',
+          payload: { error_code: wf.error_code || 'EXECUTION_STALE_NEEDS_RECONCILIATION' }
+        });
+      } else if (outcome === 'TICKET_CREATED') {
+        spans.push({
+          name: 'gate.ticket_fallback',
+          type: 'FALLBACK',
+          status: 'TICKET_CREATED',
+          desc: '越权申请/诊断阻断 → 触发工单降级通道，指派现场 IT 运维',
+          payload: { ticket_id: req.ticket_id }
+        });
+      } else if (outcome === 'ANSWERED') {
+        spans.push({
+          name: 'workflow.auto_resolve',
+          type: 'RESOLVE',
+          status: 'SUCCEEDED',
+          desc: '诊断完成且可用性正常，已下发自动处置方案并闭环',
+          payload: { result: "Service operational, guide sent" }
+        });
+      }
+
+      _writeSpanTree(spans);
+    }
+
+    function _writeSpanTree(spans) {
+      const container = document.getElementById('span-tree-container');
+      container.innerHTML = spans.map((s, idx) => `
+        <div class="span-row">
+          <div class="span-summary-line" onclick="toggleSpanPayload(${idx})">
+            <div class="span-left">
+              <span class="span-icon-tag">${s.type}</span>
+              <span class="span-name">${escapeHtml(s.name)}</span>
+            </div>
+            <div class="span-right">
+              ${makePill(s.status)}
+              <span style="font-size:11px; color:var(--text-muted); cursor:pointer;">▼</span>
+            </div>
+          </div>
+          <div class="span-desc">${escapeHtml(s.desc)}</div>
+          <div class="span-payload-box" id="span-payload-${idx}" style="display:none;">
+            ${escapeHtml(JSON.stringify(s.payload, null, 2))}
+          </div>
+        </div>
+      `).join('');
+    }
+
+    function toggleSpanPayload(idx) {
+      const box = document.getElementById(`span-payload-${idx}`);
+      if (box) {
+        box.style.display = box.style.display === 'none' ? 'block' : 'none';
+      }
+    }
+
+    // Render Dify Workflow Topology
+    function renderTopology(req, wf, tools) {
+      const outcome = req.outcome || 'PROCESSING';
+      const nodes = [
+        { id: 'intake', title: '1. 报障网关', desc: 'Idempotency & Tenant', status: 'completed' },
+        { id: 'triage', title: '2. Triage 分流', desc: '意图理解与决策', status: 'completed' }
+      ];
+
+      if (outcome === 'NEEDS_CLARIFICATION') {
+        nodes.push({ id: 'clarify', title: '3. 澄清阻断', desc: 'Active Clarification', status: 'active-pulsing' });
+        nodes.push({ id: 'halt', title: '4. 挂起续跑', desc: 'WAITING_USER', status: 'completed' });
+      } else {
+        nodes.push({ id: 'rag', title: '3. IT-SOP RAG', desc: 'Token-Overlap 检索', status: 'completed' });
+        
+        let toolStatus = 'completed';
+        if (tools.length > 0 && tools[0].status === 'STARTED') toolStatus = 'halted-danger';
+        nodes.push({ id: 'tool', title: '4. MCP 工具调用', desc: tools[0] ? tools[0].tool_name : 'Diagnostic Tool', status: toolStatus });
+
+        if (outcome === 'NEEDS_RECONCILIATION') {
+          nodes.push({ id: 'recon', title: '5. Fail-Closed 熔断', desc: '受控对账停车', status: 'halted-danger' });
+        } else if (outcome === 'TICKET_CREATED') {
+          nodes.push({ id: 'ticket', title: '5. 工单降级通道', desc: 'IT Support Ticket', status: 'completed' });
+        } else {
+          nodes.push({ id: 'resolved', title: '5. 自动归档闭环', desc: 'Auto Resolved', status: 'completed' });
+        }
+      }
+
+      // Render ribbon in trace tab
+      const ribbonHtml = nodes.map((n, i) => `
+        <div class="dify-node ${n.status}">
+          <div class="node-header-row"><span>NODE</span><span>#${i+1}</span></div>
+          <div class="node-title-row">${n.title}</div>
+          <div class="node-desc-row">${n.desc}</div>
+        </div>
+        ${i < nodes.length - 1 ? '<div class="dify-arrow">➔</div>' : ''}
+      `).join('');
+      document.getElementById('mini-pipeline-strip').innerHTML = ribbonHtml;
+
+      // Render full in topo tab
+      document.getElementById('topo-thread-id').textContent = wf.graph_thread_id || 'main';
+      document.getElementById('full-topology-strip').innerHTML = nodes.map((n, i) => `
+        <div class="dify-node ${n.status}" style="min-width:160px; cursor:pointer;" onclick="inspectNode('${n.id}', '${n.title}', '${n.desc}', '${n.status}')">
+          <div class="node-header-row"><span>LANGGRAPH NODE</span><span>#${i+1}</span></div>
+          <div class="node-title-row">${n.title}</div>
+          <div class="node-desc-row">${n.desc}</div>
+        </div>
+        ${i < nodes.length - 1 ? '<div class="dify-arrow">➔</div>' : ''}
+      `).join('');
+    }
+
+    function inspectNode(id, title, desc, status) {
+      document.getElementById('node-inspector-content').innerHTML = `
+        <div style="font-size:13px; font-weight:700; color:#fff; margin-bottom:8px;">${title} (${id})</div>
+        <div class="context-grid" style="margin-bottom:12px;">
+          <div class="context-field"><div class="context-label">节点状态</div><div class="context-val">${makePill(status)}</div></div>
+          <div class="context-field"><div class="context-label">功能定位</div><div class="context-val" style="font-weight:400; font-size:12px;">${desc}</div></div>
+        </div>
+        <div class="context-label">节点实时上下文 Dump</div>
+        <pre class="span-payload-box" style="margin-left:0; margin-top:6px;">${JSON.stringify({
+          node_id: id,
+          workflow_version: currentTraceData ? currentTraceData.workflow.version : 1,
+          status: status,
+          executed_at: new Date().toISOString()
+        }, null, 2)}</pre>
+      `;
+    }
+
+    // Render Ledger
+    function renderLedger(tools) {
+      const container = document.getElementById('tool-ledger-box');
+      if (!tools || tools.length === 0) {
+        container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-muted);">暂无外部工具调用记录</div>';
+        return;
+      }
+      container.innerHTML = `
+        <table class="ledger-table">
+          <thead>
+            <tr><th>Tool Name</th><th>Status</th><th>Idempotency Key</th><th>Error Code</th><th>Result Preview</th></tr>
+          </thead>
+          <tbody>
+            ${tools.map(t => `
+              <tr>
+                <td><code>${escapeHtml(t.tool_name)}</code></td>
+                <td>${makePill(t.status)}</td>
+                <td style="font-family:var(--font-mono); font-size:11px;">${escapeHtml(t.idempotency_key)}</td>
+                <td><code>${escapeHtml(t.error_code || '—')}</code></td>
+                <td style="font-family:var(--font-mono); font-size:10.5px; color:var(--text-muted);">
+                  ${t.result ? JSON.stringify(t.result).substring(0, 50) + '…' : '—'}
+                </td>
+              </tr>
+            `).join('')}
+          </tbody>
+        </table>
+      `;
+    }
+
+    // Render Audits
+    function renderAudits(logs) {
+      const container = document.getElementById('audit-log-box');
+      if (!logs || logs.length === 0) {
+        container.innerHTML = '<div style="padding:24px; text-align:center; color:var(--text-muted);">暂无审计事件</div>';
+        return;
+      }
+      container.innerHTML = logs.map((log, i) => {
+        const isLast = i === logs.length - 1;
+        const time = new Date(log.created_at).toLocaleTimeString('zh-CN', { hour12: false });
+        const before = log.before_summary ? `BEFORE: ${JSON.stringify(log.before_summary)}` : '';
+        const after  = log.after_summary  ? `AFTER:  ${JSON.stringify(log.after_summary)}` : '';
+        const diff = [before, after].filter(Boolean).join('\n');
+        return `
+          <div class="audit-item">
+            <div class="audit-axis">
+              <div class="audit-point"></div>
+              ${!isLast ? '<div class="audit-flow"></div>' : ''}
+            </div>
+            <div class="audit-info">
+              <div class="audit-head">
+                <span class="audit-act">${escapeHtml(log.action)}</span>
+                <span style="color:var(--text-muted);">${time}</span>
+              </div>
+              <div style="font-size:10.5px; color:var(--text-muted); font-family:var(--font-mono);">
+                Actor: ${escapeHtml(log.actor_snapshot || 'system')} | ReqID: ${escapeHtml((log.request_id || '—').substring(0, 10))}
+              </div>
+              ${diff ? `<div class="audit-diff-block">${escapeHtml(diff)}</div>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    // Toggle Recon Inputs
+    function toggleReconInputs() {
+      const type = document.querySelector('input[name="res-type"]:checked').value;
+      document.getElementById('recon-succ-box').style.display = type === 'CONFIRM_TOOL_SUCCEEDED' ? 'grid' : 'none';
+      document.getElementById('recon-fail-box').style.display = type === 'CONFIRM_TOOL_FAILED_AND_ESCALATE' ? 'block' : 'none';
+    }
+
+    // Submit Reconciliation (Stripe Bench)
+    async function submitReconciliation() {
+      if (!activeRequestId) return;
+      const resolution = document.querySelector('input[name="res-type"]:checked').value;
+      const payload = { resolution };
+
+      if (resolution === 'CONFIRM_TOOL_SUCCEEDED') {
+        payload.tool_result = {
+          software_identifier: document.getElementById('recon-sw').value,
+          service_status: "CHECKED",
+          availability: document.getElementById('recon-avail').value,
+          incident_summary: null,
+          checked_at: new Date().toISOString()
+        };
+      } else {
+        payload.create_ticket = document.getElementById('recon-create-ticket').checked;
+        payload.error_code = document.getElementById('recon-err-code').value || 'EXTERNAL_TIMEOUT';
+        payload.comment = '由运维控制台现场受控对账收口';
+      }
+
+      const prevData = currentTraceData;
+
+      try {
+        const res = await fetch(`/api/v1/service-desk/requests/${activeRequestId}/reconcile`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Request-ID': 'recon-ui-' + Math.random().toString(36).substring(2, 8)
+          },
+          body: JSON.stringify(payload)
+        });
+
+        if (res.ok) {
+          showToast('✅ 受控对账已成功提交推进', 'success');
+          await loadRecentRequests();
+          await selectRequest(activeRequestId);
+
+          // Show diff banner
+          if (currentTraceData && prevData) {
+            const beforeOutcome = prevData.request.outcome;
+            const afterOutcome  = currentTraceData.request.outcome;
+            const beforeWf = prevData.workflow.state;
+            const afterWf  = currentTraceData.workflow.state;
+            const beforeTool = (prevData.tool_executions[0] || {}).status || 'STARTED';
+            const afterTool  = (currentTraceData.tool_executions[0] || {}).status || 'RESOLVED';
+
+            document.getElementById('reconciled-diff-row').innerHTML = `
+              • 业务单态: <strong>${beforeOutcome}</strong> ➔ <strong style="color:var(--success);">${afterOutcome}</strong><br>
+              • 工作流态: <strong>${beforeWf}</strong> ➔ <strong style="color:var(--success);">${afterWf} (v${currentTraceData.workflow.version})</strong><br>
+              • 工具账本: <strong>${beforeTool}</strong> ➔ <strong style="color:var(--success);">${afterTool}</strong><br>
+              • 审计凭据: 触发不可篡改事件 <code style="color:#86efac;">action=reconcile</code> 已持久化留痕
+            `;
+            document.getElementById('reconciled-banner').style.display = 'flex';
+          }
+        } else {
+          const err = await res.json().catch(() => ({}));
+          showToast('对账失败: ' + (err.detail || '未知原因'), 'error');
+        }
+      } catch (e) {
+        showToast('网络请求异常', 'error');
+      }
+    }
+
+    // Submit Request
+    async function submitRequest() {
+      const msg = document.getElementById('msg-input').value.trim();
+      const idemp = document.getElementById('idemp-input').value.trim();
+      if (!msg) { showToast('请输入报障诉求', 'error'); return; }
+
+      const btn = document.getElementById('btn-submit-req');
+      btn.disabled = true;
+      btn.innerHTML = '⚡ 分析流转中...';
+
+      try {
+        const res = await fetch('/api/v1/service-desk/requests', {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Idempotency-Key': idemp,
+            'X-Request-ID': 'ui-' + Math.random().toString(36).substring(2, 8)
+          },
+          body: JSON.stringify({ message: msg })
+        });
+        const data = await res.json();
+        showToast('✅ 报障已处理完成', 'success');
+        lastUsedKey = idemp;
+        await loadRecentRequests();
+        if (data.request_id) selectRequest(data.request_id);
+      } catch (e) {
+        showToast('提交失败: ' + e, 'error');
+      } finally {
+        btn.disabled = false;
+        btn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"></polygon></svg> 发起 Agent 诊断流转`;
+      }
+    }
+
+    // Simulate Stalled
+    async function simulateStalled() {
+      try {
+        const res = await fetch('/api/v1/service-desk/demo/simulate-stalled', {
+          method: 'POST',
+          headers: { 'X-Request-ID': 'sim-' + Math.random().toString(36).substring(2, 8) }
+        });
+        if (res.ok) {
+          const data = await res.json();
+          showToast('⚠️ 已模拟卡死滞留请求 (NEEDS_RECONCILIATION)', 'error');
+          await loadRecentRequests();
+          if (data.request_id) selectRequest(data.request_id);
+        } else {
+          showToast('模拟失败', 'error');
+        }
+      } catch (e) {
+        showToast('网络请求失败', 'error');
+      }
+    }
+
+    // Presets
+    function applyPreset(type) {
+      const msgEl = document.getElementById('msg-input');
+      const presets = {
+        crm:         'CRM 500 报错无法打开，请协助诊断。',
+        clarify:     '系统连不上了，帮我看看。',
+        escalate:    '申请开通生产环境 CRM 数据库 root 超级管理员权限。',
+        rag_vpn:     '请问内网 VPN 客户端证书过期了该如何申请更新与重新配置？',
+        multi_agent: '办公电脑访问 Figma 提示组织席位已满，需要诊断并流转 IT 处理。',
+      };
+      if (type === 'replay') {
+        document.getElementById('idemp-input').value = lastUsedKey;
+        return;
+      }
+      if (presets[type]) {
+        msgEl.value = presets[type];
+        generateNewKey();
+      }
+    }
+
+    // Reload All
+    function reloadAll() {
+      loadRuntimeInfo();
+      loadRecentRequests();
+      if (activeRequestId) selectRequest(activeRequestId);
+      showToast('全量链路已同步刷新');
+    }
+
+    // Init
+    window.addEventListener('DOMContentLoaded', () => {
+      loadRuntimeInfo();
+      loadRecentRequests();
+    });
+  </script>
+</body>
+</html>

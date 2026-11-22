@@ -1,4 +1,4 @@
-"""SQLAlchemy declarative base for future domain models."""
+"""SQLAlchemy declarative base and common UTC timestamps."""
 
 from datetime import datetime
 

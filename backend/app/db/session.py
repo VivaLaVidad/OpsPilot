@@ -3,7 +3,7 @@
 from collections.abc import Callable, Generator
 
 from fastapi import Request
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.orm.session import sessionmaker as SessionFactory
@@ -24,7 +24,7 @@ def create_database_engine(
     if url.get_backend_name() == "sqlite":
         # SQLAlchemy 2.1's default in-memory SQLite pool rejects queue pool options.
         pool_options = {"poolclass": QueuePool, "connect_args": {"check_same_thread": False}}
-    return factory(
+    engine = factory(
         settings.database_url,
         pool_pre_ping=True,
         pool_size=settings.db_pool_size,
@@ -32,6 +32,15 @@ def create_database_engine(
         pool_timeout=settings.db_pool_timeout_seconds,
         **pool_options,
     )
+    if url.get_backend_name() == "sqlite":
+
+        @event.listens_for(engine, "connect")
+        def _set_sqlite_foreign_keys(dbapi_connection, _connection_record) -> None:  # type: ignore[no-untyped-def]
+            cursor = dbapi_connection.cursor()
+            cursor.execute("PRAGMA foreign_keys=ON")
+            cursor.close()
+
+    return engine
 
 
 def create_session_factory(engine: Engine) -> SessionFactory[Session]:

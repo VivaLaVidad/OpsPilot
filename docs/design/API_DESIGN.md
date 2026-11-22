@@ -1,6 +1,14 @@
 # API设计
 
-前缀`/api/v1`；JSON；时间RFC3339 UTC。统一响应成功`{"data":...,"meta":...}`，错误采用`{"error":{"code":"...","message":"...","request_id":"...","details":{}}}`。列表游标分页`limit`默认20最大100、`cursor`；写请求使用`Idempotency-Key`，乐观锁用`If-Match`/version。Bearer JWT；资源级授权每次由后端执行。
+前缀`/api/v1`；JSON；时间RFC3339 UTC。当前已实现的服务台端点仍处于 development/test actor resolver 边界，没有正式 JWT/RBAC。其他表格条目是后续 API 设计，不代表已有实现。服务台 POST 使用 `Idempotency-Key`，返回明确 outcome；处理中和未知工具结果使用 HTTP 202。跨租户/非请求人读取均安全返回 404。
+
+## 已实现：服务台纵向切片（Milestone 2D.1.4）
+
+`POST /service-desk/requests` 请求体仅为 `{"message":"..."}`，Pydantic v2 `extra="forbid"` 且长度为 1–4000。客户端不能传 tenant、requester、department、workflow、ticket 或工具参数。响应字段为 `request_id`、`workflow_execution_id`、`outcome`、`response`、`ticket_id`、`workflow_status`、`completed_at`。
+
+Outcome 包含 `ANSWERED`、`NEEDS_CLARIFICATION`、`TICKET_CREATED`、`PROCESSING`、`NEEDS_RECONCILIATION`、`FAILED`。重复 POST 返回持久化结果或 HTTP 202 状态；不会第二次执行 Agent。`GET /service-desk/requests/{request_id}` 只在可信租户/当前请求人范围读取。未知 `STARTED` 工具账本映射 `NEEDS_RECONCILIATION`，不自动重跑。
+
+错误复用稳定处理器：未找到/不可见为 404；幂等冲突和 CAS 冲突为 409；请求 schema 错误为 422；未预期异常不返回 SQL、凭证或堆栈。当前 tenant/actor 来自 `DEVELOPMENT_TENANT_ID` 和 `DEVELOPMENT_ACTOR_ID`；生产认证尚未实现。
 
 | 方法/URL | 请求→响应 | 权限/错误/幂等 |
 |---|---|---|
