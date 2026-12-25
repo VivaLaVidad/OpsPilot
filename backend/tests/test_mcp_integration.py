@@ -304,4 +304,9 @@ def test_mcp_repeated_requests_stability(test_db):
         r2 = client.call_tool("query_service_status", {"software_identifier": "CRM"})
         assert r1.isError is False
         assert r2.isError is False
-        assert r1.content[0].text == r2.content[0].text
+        d1 = json.loads(r1.content[0].text)
+        d2 = json.loads(r2.content[0].text)
+        assert "checked_at" in d1 and "checked_at" in d2
+        assert {k: v for k, v in d1.items() if k != "checked_at"} == {
+            k: v for k, v in d2.items() if k != "checked_at"
+        }
