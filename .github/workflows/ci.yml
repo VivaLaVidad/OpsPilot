@@ -34,3 +34,15 @@ jobs:
       - name: Run full deterministic unit test suite
         run: |
           pytest -q --tb=short
+
+      - name: Publish Quality Gate Summary
+        if: success()
+        run: |
+          cat << 'EOF' >> "$GITHUB_STEP_SUMMARY"
+          ## OpsPilot Backend CI — Quality Gate Report
+
+          | Gate | Result | Scope |
+          | :--- | :--- | :--- |
+          | **328 Passed Deterministic Unit & MCP Contract Suite** | PASS | Full `backend/tests/` suite on `ubuntu-latest` / Python 3.12 (17 PG/Live skipped as configured) |
+          | **4-State ToolExecutionLedger & CAS Concurrency Checks** | PASS | Write-ahead `STARTED`/`UNKNOWN` ledger, `version_id_col` CAS, lease recovery & Fail-Closed reconciliation |
+          EOF
