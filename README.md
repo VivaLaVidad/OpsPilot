@@ -8,6 +8,7 @@
   <strong>基于 LangGraph 状态机编排 · 四态工具执行台账 · CAS 乐观并发 · Fail-Closed 人工对账 · MCP (JSON-RPC 2.0) 协议</strong>
 </p>
 
+[![CI](https://github.com/VivaLaVidad/OpsPilot/actions/workflows/ci.yml/badge.svg)](https://github.com/VivaLaVidad/OpsPilot/actions/workflows/ci.yml)
 [![Python](https://img.shields.io/badge/Python-3.12-blue.svg?logo=python&logoColor=white)](https://www.python.org/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.115+-009688.svg?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-orange.svg)](https://langchain-ai.github.io/langgraph/)
@@ -15,6 +16,9 @@
 [![Tests](https://img.shields.io/badge/Pytest-328%20Passed%20%7C%2017%20Skipped-success.svg)](https://docs.pytest.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
+<p>
+<strong>架构与安全文档</strong>：<a href="ARCHITECTURE.md">ARCHITECTURE.md</a> · <a href="SECURITY.md">SECURITY.md</a> · <a href="CONTRIBUTING.md">CONTRIBUTING.md</a>
+</p>
 </div>
 
 ---
